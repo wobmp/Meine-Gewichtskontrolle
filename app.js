@@ -10,6 +10,8 @@ const fmt=(n,d=1)=>Number(n).toLocaleString('de-DE',{minimumFractionDigits:d,max
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2100)}
 function open(id){const d=document.getElementById(id);d.querySelector('[name=date]')?.setAttribute('value',today());if(d.querySelector('[name=date]'))d.querySelector('[name=date]').value=today();d.showModal()}
 document.querySelectorAll('[data-open]').forEach(b=>b.addEventListener('click',()=>open(b.dataset.open)));
+document.querySelectorAll('.modal .close').forEach(b=>b.addEventListener('click',()=>b.closest('dialog')?.close()));
+document.querySelectorAll('.modal').forEach(d=>d.addEventListener('click',e=>{if(e.target===d)d.close()}));
 $('#settingsOpen').onclick=$('#navSettings').onclick=()=>{const f=$('#settingsForm');Object.entries(db.settings).forEach(([k,v])=>{if(f.elements[k])f.elements[k].value=v});$('#settingsModal').showModal()};
 $('#foodDate').value=today();
 $('#foodDate').addEventListener('change',render);
