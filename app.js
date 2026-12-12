@@ -50,5 +50,48 @@ function drawChart(data){const c=$('#weightChart'),r=c.getBoundingClientRect(),d
 $('#exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`abnehm-tracker-backup-${today()}.json`;a.click();URL.revokeObjectURL(a.href);toast('Backup exportiert')};
 $('#importBtn').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const incoming=JSON.parse(await f.text());if(!incoming.settings||!Array.isArray(incoming.weights)||!Array.isArray(incoming.foods))throw Error();if(confirm('Vorhandene Daten durch dieses Backup ersetzen?')){db=incoming;save();toast('Backup importiert')}}catch{alert('Diese Datei ist kein gültiges Tracker-Backup.')}e.target.value=''};
+
+// Barcode lookup: camera decoder + Open Food Facts product database
+let html5Scanner=null, scannedProduct=null;
+const scannerDialog=$('#scannerModal');
+function scannerStatus(t){$('#scannerStatus').textContent=t}
+async function stopScanner(){if(html5Scanner){try{if(html5Scanner.isScanning)await html5Scanner.stop();}catch{}try{await html5Scanner.clear()}catch{}html5Scanner=null}}
+async function startScanner(){
+ scannedProduct=null;$('#productPreview').hidden=true;$('#useProduct').disabled=true;$('#manualBarcode').value='';scannerStatus('Kamera wird gestartet …');
+ if(!navigator.mediaDevices?.getUserMedia){scannerStatus('Kamerazugriff nicht verfügbar. Bitte Barcode manuell eingeben.');return}
+ if(!window.Html5Qrcode){scannerStatus('Scanner-Bibliothek konnte nicht geladen werden. Bitte Barcode manuell eingeben.');return}
+ try{
+  html5Scanner=new Html5Qrcode('scannerReader');
+  await html5Scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:130}},async code=>{await stopScanner();$('#manualBarcode').value=code;await lookupProduct(code)},()=>{});
+  scannerStatus('Kamera aktiv – Barcode in den Rahmen halten.');
+ }catch(e){scannerStatus('Kamera konnte nicht gestartet werden. Erlaube Safari den Kamerazugriff oder gib den Barcode manuell ein.')}
+}
+async function lookupProduct(code){
+ code=String(code||'').replace(/\D/g,'');if(code.length<8){scannerStatus('Bitte einen gültigen Barcode eingeben.');return}
+ scannerStatus('Produkt wird gesucht …');$('#useProduct').disabled=true;$('#productPreview').hidden=true;
+ try{
+  const response=await fetch(`https://world.openfoodfacts.org/api/v3.6/product/${encodeURIComponent(code)}.json`);
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json();
+  if(data.status!==1||!data.product)throw Error('notfound');
+  const p=data.product,n=p.nutriments||{};
+  const val=(...keys)=>{for(const k of keys){const v=n[k];if(v!==undefined&&v!==null&&v!=='')return Number(v)}return null};
+  scannedProduct={name:p.product_name_de||p.product_name||p.generic_name||'Unbekanntes Produkt',brand:p.brands||'',barcode:code,calories:val('energy-kcal_100g','energy-kcal_value')??(val('energy_100g')!==null?val('energy_100g')/4.184:null),protein:val('proteins_100g'),carbs:val('carbohydrates_100g'),fat:val('fat_100g'),salt:val('salt_100g'),image:p.image_front_small_url||p.image_url||''};
+  const missing=['calories','protein','carbs','fat','salt'].filter(k=>scannedProduct[k]===null);
+  $('#productPreview').innerHTML=`<b>${esc(scannedProduct.name)}</b><small>${esc(scannedProduct.brand)} · pro 100 g</small><p>${scannedProduct.calories??'–'} kcal · Protein ${scannedProduct.protein??'–'} g · KH ${scannedProduct.carbs??'–'} g · Fett ${scannedProduct.fat??'–'} g · Salz ${scannedProduct.salt??'–'} g</p>${missing.length?'<small>Einige Nährwerte fehlen in der Datenbank.</small>':''}`;
+  $('#productPreview').hidden=false;$('#useProduct').disabled=false;scannerStatus('Produkt gefunden. Angaben bitte mit der Verpackung vergleichen.');
+ }catch(e){scannerStatus(e.message==='notfound'?'Produkt nicht gefunden. Du kannst die Werte manuell eintragen.':'Abruf fehlgeschlagen. Bitte Verbindung prüfen oder Barcode manuell eingeben.')}
+}
+$('#openScanner').addEventListener('click',()=>{scannerDialog.showModal();startScanner()});
+scannerDialog.querySelector('.close').addEventListener('click',async()=>{await stopScanner();scannerDialog.close()});
+scannerDialog.addEventListener('click',async e=>{if(e.target===scannerDialog){await stopScanner();scannerDialog.close()}});
+$('#lookupBarcode').addEventListener('click',()=>lookupProduct($('#manualBarcode').value));
+$('#useProduct').addEventListener('click',async()=>{
+ if(!scannedProduct)return;const p=scannedProduct;await stopScanner();scannerDialog.close();
+ const f=$('#foodForm');f.elements.name.value=p.name;f.elements.amount.value='100 g';f.elements.meal.value='Snack';
+ if(p.calories!==null)f.elements.calories.value=Math.round(p.calories);if(p.protein!==null)f.elements.protein.value=p.protein.toFixed(1);if(p.carbs!==null)f.elements.carbs.value=p.carbs.toFixed(1);if(p.fat!==null)f.elements.fat.value=p.fat.toFixed(1);if(p.salt!==null)f.elements.salt.value=p.salt.toFixed(2);
+ open('foodModal');f.elements.amount.value='100 g';f.elements.name.value=p.name;
+});
+
 window.remove=remove;window.copyFood=copyFood;renderTemplates();render();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
