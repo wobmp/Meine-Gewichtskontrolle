@@ -1,7 +1,7 @@
 const KEY='abnehm-tracker-v1';
-const defaults={settings:{startWeight:103.9,goalWeight:90,calorieGoal:2200,proteinGoal:140},weights:[],waists:[],foods:[]};
+const defaults={settings:{startWeight:103.9,goalWeight:90,calorieGoal:2200,proteinGoal:140},weights:[],waists:[],foods:[],templates:[]};
 let db=load();
-function load(){try{return {...structuredClone(defaults),...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{return structuredClone(defaults)}}
+function load(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return {...structuredClone(defaults),...saved,templates:Array.isArray(saved.templates)?saved.templates:[]}}catch{return structuredClone(defaults)}}
 function save(){localStorage.setItem(KEY,JSON.stringify(db));render()}
 const $=s=>document.querySelector(s);
 const today=()=>new Date().toISOString().slice(0,10);
@@ -16,11 +16,14 @@ $('#settingsOpen').onclick=$('#navSettings').onclick=()=>{const f=$('#settingsFo
 $('#foodDate').value=today();
 $('#foodDate').addEventListener('change',render);
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
+function renderTemplates(){const sel=$('#foodTemplate');if(!sel)return;sel.innerHTML='<option value="">Vorlage auswählen …</option>'+db.templates.map((t,i)=>`<option value="${i}">${esc(t.name)}${t.amount?' · '+esc(t.amount):''}</option>`).join('')}
+$('#loadFoodTemplate').addEventListener('click',()=>{const t=db.templates[Number($('#foodTemplate').value)];if(!t)return toast('Bitte zuerst eine Vorlage auswählen');const f=$('#foodForm');['name','amount','meal','calories','protein','carbs','fat','salt'].forEach(k=>{if(f.elements[k]&&t[k]!==undefined)f.elements[k].value=t[k]});toast('Vorlage übernommen')});
 $('#weightForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);db.weights.push({id:crypto.randomUUID(),date:x.date,value:num(x.value),time:x.time,note:x.note});save();e.currentTarget.reset();$('#weightModal').close();toast('Gewicht gespeichert')});
 $('#waistForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);db.waists.push({id:crypto.randomUUID(),date:x.date,value:num(x.value),note:x.note});save();e.currentTarget.reset();$('#waistModal').close();toast('Taillenumfang gespeichert')});
-$('#foodForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);db.foods.push({id:crypto.randomUUID(),date:x.date,name:x.name,amount:x.amount,meal:x.meal,calories:num(x.calories),protein:num(x.protein),carbs:num(x.carbs),fat:num(x.fat),salt:num(x.salt)});save();e.currentTarget.reset();$('#foodModal').close();toast('Mahlzeit gespeichert')});
+$('#foodForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);const item={id:crypto.randomUUID(),date:x.date,name:x.name,amount:x.amount,meal:x.meal,calories:num(x.calories),protein:num(x.protein),carbs:num(x.carbs),fat:num(x.fat),salt:num(x.salt)};db.foods.push(item);if(x.saveTemplate==='on'){const t={...item};delete t.id;delete t.date;const old=db.templates.findIndex(v=>v.name.toLowerCase()===t.name.toLowerCase()&&(v.amount||'')===(t.amount||''));if(old>=0)db.templates[old]=t;else db.templates.push(t)}save();renderTemplates();e.currentTarget.reset();$('#foodModal').close();toast('Mahlzeit gespeichert')});
 $('#settingsForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);db.settings={startWeight:num(x.startWeight),goalWeight:num(x.goalWeight),calorieGoal:num(x.calorieGoal),proteinGoal:num(x.proteinGoal)};save();$('#settingsModal').close();toast('Ziele aktualisiert')});
 function remove(type,id){db[type]=db[type].filter(x=>x.id!==id);save();toast('Eintrag gelöscht')}
+function copyFood(id){const f=db.foods.find(x=>x.id===id);if(!f)return;const copy={...f,id:crypto.randomUUID(),date:$('#foodDate').value||today()};db.foods.push(copy);save();toast('Mahlzeit auf den ausgewählten Tag kopiert')}
 function render(){
  const w=[...db.weights].sort((a,b)=>b.date.localeCompare(a.date));const wa=[...db.waists].sort((a,b)=>b.date.localeCompare(a.date));
  const latest=w[0];$('#currentWeight').innerHTML=latest?`${fmt(latest.value)} <small>kg</small>`:'– <small>kg</small>';
@@ -31,10 +34,14 @@ function render(){
  drawChart([...w].reverse());
  const date=$('#foodDate').value||today();const fs=db.foods.filter(f=>f.date===date);
  const sums={calories:0,protein:0,carbs:0,salt:0};fs.forEach(f=>Object.keys(sums).forEach(k=>sums[k]+=f[k]||0));
+ const end=new Date((date||today())+'T12:00:00');const start=new Date(end);start.setDate(start.getDate()-6);const weekFoods=db.foods.filter(f=>{const d=new Date(f.date+'T12:00:00');return d>=start&&d<=end});const loggedDays=[...new Set(weekFoods.map(f=>f.date))];const weekSums={calories:0,protein:0,salt:0};weekFoods.forEach(f=>Object.keys(weekSums).forEach(k=>weekSums[k]+=f[k]||0));const divisor=loggedDays.length||0;
+ $('#weekCalories').textContent=divisor?`${Math.round(weekSums.calories/divisor).toLocaleString('de-DE')} kcal`:'–';$('#weekProtein').textContent=divisor?`${fmt(weekSums.protein/divisor,0)} g`:'–';$('#weekSalt').textContent=divisor?`${fmt(weekSums.salt/divisor)} g`:'–';
+ ['weekCaloriesDays','weekProteinDays','weekSaltDays'].forEach(id=>$('#'+id).textContent=divisor?`Durchschnitt aus ${divisor} erfassten Tagen`:'Noch keine Daten');
+ const weighings=db.weights.filter(x=>{const d=new Date(x.date+'T12:00:00');return d>=start&&d<=end});const avg=weighings.length?weighings.reduce((a,b)=>a+Number(b.value),0)/weighings.length:null;$('#weightAverage').textContent=avg!==null?`${fmt(avg)} kg`:'–';$('#weightAverageInfo').textContent=avg!==null?`Aus ${weighings.length} Messwerten`:'Mindestens ein Messwert';
  $('#caloriesTotal').innerHTML=`${Math.round(sums.calories)} <small>kcal</small>`;$('#proteinTotal').innerHTML=`${fmt(sums.protein,0)} <small>g</small>`;$('#carbsTotal').innerHTML=`${fmt(sums.carbs,0)} <small>g</small>`;$('#saltTotal').innerHTML=`${fmt(sums.salt)} <small>g</small>`;
  progress('calories',sums.calories/db.settings.calorieGoal);progress('protein',sums.protein/db.settings.proteinGoal);progress('carbs',sums.carbs/250);progress('salt',sums.salt/6);
  $('#caloriesGoalText').textContent=`Ziel ${db.settings.calorieGoal.toLocaleString('de-DE')} kcal`;$('#proteinGoalText').textContent=`Ziel ${db.settings.proteinGoal} g`;
- $('#foodEntries').innerHTML=fs.length?fs.map(f=>`<div class="entry"><div><b>${esc(f.name)}</b><small>${esc(f.meal)} · ${esc(f.amount||'Menge offen')} · ${fmt(f.protein,0)} g Protein · ${fmt(f.salt)} g Salz</small></div><div class="entry-right"><strong>${Math.round(f.calories)} kcal</strong><button class="delete-btn" onclick="remove('foods','${f.id}')">×</button></div></div>`).join(''):'<p class="empty">Für diesen Tag sind noch keine Mahlzeiten eingetragen.</p>';
+ $('#foodEntries').innerHTML=fs.length?fs.map(f=>`<div class="entry"><div><b>${esc(f.name)}</b><small>${esc(f.meal)} · ${esc(f.amount||'Menge offen')} · ${fmt(f.protein,0)} g Protein · ${fmt(f.salt)} g Salz</small></div><div class="entry-right"><strong>${Math.round(f.calories)} kcal</strong><button class="secondary-btn mini-btn" onclick="copyFood('${f.id}')">Kopieren</button><button class="delete-btn" onclick="remove('foods','${f.id}')">×</button></div></div>`).join(''):'<p class="empty">Für diesen Tag sind noch keine Mahlzeiten eingetragen.</p>';
  $('#weightEntries').innerHTML=w.length?w.slice(0,6).map(x=>`<div class="entry"><div><b>${fmt(x.value)} kg</b><small>${new Date(x.date+'T12:00:00').toLocaleDateString('de-DE')} · ${esc(x.time)} ${esc(x.note)}</small></div><button class="delete-btn" onclick="remove('weights','${x.id}')">×</button></div>`).join(''):'<p class="empty">Noch keine Gewichtswerte.</p>';
 }
 function progress(id,v){$('#'+id+'Bar').style.width=`${Math.max(0,Math.min(v*100,100))}%`}
@@ -43,5 +50,5 @@ function drawChart(data){const c=$('#weightChart'),r=c.getBoundingClientRect(),d
 $('#exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`abnehm-tracker-backup-${today()}.json`;a.click();URL.revokeObjectURL(a.href);toast('Backup exportiert')};
 $('#importBtn').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const incoming=JSON.parse(await f.text());if(!incoming.settings||!Array.isArray(incoming.weights)||!Array.isArray(incoming.foods))throw Error();if(confirm('Vorhandene Daten durch dieses Backup ersetzen?')){db=incoming;save();toast('Backup importiert')}}catch{alert('Diese Datei ist kein gültiges Tracker-Backup.')}e.target.value=''};
-window.remove=remove;render();
+window.remove=remove;window.copyFood=copyFood;renderTemplates();render();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
