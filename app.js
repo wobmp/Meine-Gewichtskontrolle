@@ -52,12 +52,12 @@ $('#importBtn').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const incoming=JSON.parse(await f.text());if(!incoming.settings||!Array.isArray(incoming.weights)||!Array.isArray(incoming.foods))throw Error();if(confirm('Vorhandene Daten durch dieses Backup ersetzen?')){db=incoming;save();toast('Backup importiert')}}catch{alert('Diese Datei ist kein gültiges Tracker-Backup.')}e.target.value=''};
 
 // Barcode lookup: camera decoder + Open Food Facts product database
-let html5Scanner=null, scannedProduct=null;
+let html5Scanner=null, scannedProduct=null, scannedMissing=[];
 const scannerDialog=$('#scannerModal');
 function scannerStatus(t){$('#scannerStatus').textContent=t}
 async function stopScanner(){if(html5Scanner){try{if(html5Scanner.isScanning)await html5Scanner.stop();}catch{}try{await html5Scanner.clear()}catch{}html5Scanner=null}}
 async function startScanner(){
- scannedProduct=null;$('#productPreview').hidden=true;$('#useProduct').disabled=true;$('#manualBarcode').value='';scannerStatus('Kamera wird gestartet …');
+ scannedProduct=null;scannedMissing=[];$('#productPreview').hidden=true;$('#scanQuantityWrap').hidden=true;$('#useProduct').disabled=true;$('#manualBarcode').value='';scannerStatus('Kamera wird gestartet …');
  if(!navigator.mediaDevices?.getUserMedia){scannerStatus('Kamerazugriff nicht verfügbar. Bitte Barcode manuell eingeben.');return}
  if(!window.Html5Qrcode){scannerStatus('Scanner-Bibliothek konnte nicht geladen werden. Bitte Barcode manuell eingeben.');return}
  try{
@@ -66,6 +66,12 @@ async function startScanner(){
   scannerStatus('Kamera aktiv – Barcode in den Rahmen halten.');
  }catch(e){scannerStatus('Kamera konnte nicht gestartet werden. Erlaube Safari den Kamerazugriff oder gib den Barcode manuell ein.')}
 }
+function updateProductPreview(missing=scannedMissing){
+ if(!scannedProduct)return;const q=Math.max(0,Number($('#scanQuantity').value)||0)/100;const p=scannedProduct;
+ const scaled=k=>p[k]===null?'–':(p[k]*q).toFixed(k==='salt'?2:1).replace('.',',');
+ $('#productPreview').innerHTML=`<b>${esc(p.name)}</b><small>${esc(p.brand)} · ${$('#scanQuantity').value||0} g</small><p>${scaled('calories')} kcal · Protein ${scaled('protein')} g · KH ${scaled('carbs')} g · Fett ${scaled('fat')} g · Salz ${scaled('salt')} g</p>${missing.length?'<small>Einige Nährwerte fehlen in der Datenbank.</small>':''}`;
+}
+$('#scanQuantity').addEventListener('input',()=>updateProductPreview());
 async function lookupProduct(code){
  code=String(code||'').replace(/\D/g,'');if(code.length<8){scannerStatus('Bitte einen gültigen Barcode eingeben.');return}
  scannerStatus('Produkt wird gesucht …');$('#useProduct').disabled=true;$('#productPreview').hidden=true;
@@ -77,9 +83,10 @@ async function lookupProduct(code){
   const p=data.product,n=p.nutriments||{};
   const val=(...keys)=>{for(const k of keys){const v=n[k];if(v!==undefined&&v!==null&&v!=='')return Number(v)}return null};
   scannedProduct={name:p.product_name_de||p.product_name||p.generic_name||'Unbekanntes Produkt',brand:p.brands||'',barcode:code,calories:val('energy-kcal_100g','energy-kcal_value')??(val('energy_100g')!==null?val('energy_100g')/4.184:null),protein:val('proteins_100g'),carbs:val('carbohydrates_100g'),fat:val('fat_100g'),salt:val('salt_100g'),image:p.image_front_small_url||p.image_url||''};
-  const missing=['calories','protein','carbs','fat','salt'].filter(k=>scannedProduct[k]===null);
-  $('#productPreview').innerHTML=`<b>${esc(scannedProduct.name)}</b><small>${esc(scannedProduct.brand)} · pro 100 g</small><p>${scannedProduct.calories??'–'} kcal · Protein ${scannedProduct.protein??'–'} g · KH ${scannedProduct.carbs??'–'} g · Fett ${scannedProduct.fat??'–'} g · Salz ${scannedProduct.salt??'–'} g</p>${missing.length?'<small>Einige Nährwerte fehlen in der Datenbank.</small>':''}`;
-  $('#productPreview').hidden=false;$('#useProduct').disabled=false;scannerStatus('Produkt gefunden. Angaben bitte mit der Verpackung vergleichen.');
+  const missing=['calories','protein','carbs','fat','salt'].filter(k=>scannedProduct[k]===null);scannedMissing=missing;
+  $('#scanQuantity').value=100;$('#scanQuantityWrap').hidden=false;
+  updateProductPreview(missing);
+  $('#productPreview').hidden=false;$('#useProduct').disabled=false;scannerStatus('Produkt gefunden. Menge anpassen und Angaben mit der Verpackung vergleichen.');
  }catch(e){scannerStatus(e.message==='notfound'?'Produkt nicht gefunden. Du kannst die Werte manuell eintragen.':'Abruf fehlgeschlagen. Bitte Verbindung prüfen oder Barcode manuell eingeben.')}
 }
 $('#openScanner').addEventListener('click',()=>{scannerDialog.showModal();startScanner()});
@@ -88,9 +95,10 @@ scannerDialog.addEventListener('click',async e=>{if(e.target===scannerDialog){aw
 $('#lookupBarcode').addEventListener('click',()=>lookupProduct($('#manualBarcode').value));
 $('#useProduct').addEventListener('click',async()=>{
  if(!scannedProduct)return;const p=scannedProduct;await stopScanner();scannerDialog.close();
- const f=$('#foodForm');f.elements.name.value=p.name;f.elements.amount.value='100 g';f.elements.meal.value='Snack';
- if(p.calories!==null)f.elements.calories.value=Math.round(p.calories);if(p.protein!==null)f.elements.protein.value=p.protein.toFixed(1);if(p.carbs!==null)f.elements.carbs.value=p.carbs.toFixed(1);if(p.fat!==null)f.elements.fat.value=p.fat.toFixed(1);if(p.salt!==null)f.elements.salt.value=p.salt.toFixed(2);
- open('foodModal');f.elements.amount.value='100 g';f.elements.name.value=p.name;
+ const f=$('#foodForm');const grams=Math.max(0,Number($('#scanQuantity').value)||0);const factor=grams/100;
+ f.elements.name.value=p.name;f.elements.amount.value=`${grams} g`;f.elements.meal.value='Snack';
+ if(p.calories!==null)f.elements.calories.value=Math.round(p.calories*factor);if(p.protein!==null)f.elements.protein.value=(p.protein*factor).toFixed(1);if(p.carbs!==null)f.elements.carbs.value=(p.carbs*factor).toFixed(1);if(p.fat!==null)f.elements.fat.value=(p.fat*factor).toFixed(1);if(p.salt!==null)f.elements.salt.value=(p.salt*factor).toFixed(2);
+ open('foodModal');f.elements.name.value=p.name;f.elements.amount.value=`${grams} g`;
 });
 
 window.remove=remove;window.copyFood=copyFood;renderTemplates();render();

@@ -92,10 +92,13 @@
 <div class="scanner-manual"><label>Barcode manuell eingeben<input id="manualBarcode" inputmode="numeric" placeholder="EAN / GTIN"></label><button class="secondary-btn" type="button" id="lookupBarcode">Suchen</button></div>
 <p id="scannerStatus" class="small-muted" role="status">Kamera wird beim Start angefragt.</p>
 <div id="productPreview" class="product-preview" hidden></div>
+<label id="scanQuantityWrap" hidden>Verzehrte Menge (g)<input id="scanQuantity" type="number" min="0.1" step="1" value="100" inputmode="decimal"></label>
 <button class="primary-btn" type="button" id="useProduct" disabled>In Mahlzeit übernehmen</button>
-<p class="small-muted">Produktdaten stammen aus einer gemeinschaftlich gepflegten Datenbank und können unvollständig oder fehlerhaft sein. Bitte Packungsangaben prüfen.</p></dialog>\n  <dialog id="settingsModal" class="modal"><form method="dialog" id="settingsForm"><div class="modal-head"><h2>Deine Ziele</h2><button class="close" type="button" aria-label="Schließen">×</button></div><label>Startgewicht (kg)<input name="startWeight" type="number" step="0.1"></label><label>Zielgewicht (kg)<input name="goalWeight" type="number" step="0.1"></label><label>Kalorienziel (kcal)<input name="calorieGoal" type="number" step="50"></label><label>Proteinziel (g)<input name="proteinGoal" type="number" step="5"></label><button class="primary-btn" type="submit">Einstellungen speichern</button><p class="small-muted">Alle Daten bleiben lokal in diesem Browser auf diesem iPhone. Browserdaten nicht löschen, sonst können Einträge verloren gehen. Exportiere regelmäßig ein Backup.</p></form></dialog>
+<p class="small-muted">Produktdaten stammen aus einer gemeinschaftlich gepflegten Datenbank und können unvollständig oder fehlerhaft sein. Bitte Packungsangaben prüfen.</p></dialog>
+  <dialog id="settingsModal" class="modal"><form method="dialog" id="settingsForm"><div class="modal-head"><h2>Deine Ziele</h2><button class="close" type="button" aria-label="Schließen">×</button></div><label>Startgewicht (kg)<input name="startWeight" type="number" step="0.1"></label><label>Zielgewicht (kg)<input name="goalWeight" type="number" step="0.1"></label><label>Kalorienziel (kcal)<input name="calorieGoal" type="number" step="50"></label><label>Proteinziel (g)<input name="proteinGoal" type="number" step="5"></label><button class="primary-btn" type="submit">Einstellungen speichern</button><p class="small-muted">Alle Daten bleiben lokal in diesem Browser auf diesem iPhone. Browserdaten nicht löschen, sonst können Einträge verloren gehen. Exportiere regelmäßig ein Backup.</p></form></dialog>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>\n  <script src="app.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
