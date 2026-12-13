@@ -75,19 +75,35 @@ $('#scanQuantity').addEventListener('input',()=>updateProductPreview());
 async function lookupProduct(code){
  code=String(code||'').replace(/\D/g,'');if(code.length<8){scannerStatus('Bitte einen gültigen Barcode eingeben.');return}
  scannerStatus('Produkt wird gesucht …');$('#useProduct').disabled=true;$('#productPreview').hidden=true;
+ const fields='code,product_name,product_name_de,generic_name,brands,nutriments,image_front_small_url,image_url';
  try{
-  const response=await fetch(`https://world.openfoodfacts.org/api/v3.6/product/${encodeURIComponent(code)}.json`);
-  if(!response.ok)throw Error('HTTP '+response.status);
-  const data=await response.json();
-  if(data.status!==1||!data.product)throw Error('notfound');
+  let data=null,lastError=null;
+  // Current documented v3 endpoint; use v2 as compatibility fallback.
+  for(const url of [
+   `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}?fields=${fields}&lc=de&cc=de`,
+   `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`
+  ]){
+   try{
+    const response=await fetch(url,{method:'GET',mode:'cors',cache:'no-store',headers:{'Accept':'application/json'}});
+    if(!response.ok)throw Error(`HTTP ${response.status}`);
+    const candidate=await response.json();
+    if(candidate.status===1&&candidate.product){data=candidate;break}
+    lastError=Error('notfound');
+   }catch(err){lastError=err}
+  }
+  if(!data){if(lastError?.message==='notfound')throw Error('notfound');throw Error('network')}
   const p=data.product,n=p.nutriments||{};
-  const val=(...keys)=>{for(const k of keys){const v=n[k];if(v!==undefined&&v!==null&&v!=='')return Number(v)}return null};
-  scannedProduct={name:p.product_name_de||p.product_name||p.generic_name||'Unbekanntes Produkt',brand:p.brands||'',barcode:code,calories:val('energy-kcal_100g','energy-kcal_value')??(val('energy_100g')!==null?val('energy_100g')/4.184:null),protein:val('proteins_100g'),carbs:val('carbohydrates_100g'),fat:val('fat_100g'),salt:val('salt_100g'),image:p.image_front_small_url||p.image_url||''};
+  const val=(...keys)=>{for(const k of keys){const v=n[k];if(v!==undefined&&v!==null&&v!==''){const parsed=Number(v);if(Number.isFinite(parsed))return parsed}}return null};
+  const kcal=val('energy-kcal_100g','energy-kcal_value');
+  const energy=val('energy_100g');
+  scannedProduct={name:p.product_name_de||p.product_name||p.generic_name||'Unbekanntes Produkt',brand:p.brands||'',barcode:code,calories:kcal??(energy!==null?energy/4.184:null),protein:val('proteins_100g'),carbs:val('carbohydrates_100g'),fat:val('fat_100g'),salt:val('salt_100g'),image:p.image_front_small_url||p.image_url||''};
   const missing=['calories','protein','carbs','fat','salt'].filter(k=>scannedProduct[k]===null);scannedMissing=missing;
   $('#scanQuantity').value=100;$('#scanQuantityWrap').hidden=false;
   updateProductPreview(missing);
   $('#productPreview').hidden=false;$('#useProduct').disabled=false;scannerStatus('Produkt gefunden. Menge anpassen und Angaben mit der Verpackung vergleichen.');
- }catch(e){scannerStatus(e.message==='notfound'?'Produkt nicht gefunden. Du kannst die Werte manuell eintragen.':'Abruf fehlgeschlagen. Bitte Verbindung prüfen oder Barcode manuell eingeben.')}
+ }catch(e){
+  scannerStatus(e.message==='notfound'?'Barcode erkannt, aber dieses Produkt ist nicht in Open Food Facts hinterlegt. Du kannst es manuell eintragen.':'Datenbank gerade nicht erreichbar. Bitte Verbindung prüfen oder Barcode manuell eingeben.');
+ }
 }
 $('#openScanner').addEventListener('click',()=>{scannerDialog.showModal();startScanner()});
 scannerDialog.querySelector('.close').addEventListener('click',async()=>{await stopScanner();scannerDialog.close()});
