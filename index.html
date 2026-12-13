@@ -50,8 +50,10 @@
       <button class="action-tile" data-open="weightModal"><span>⚖️</span><b>Gewicht</b><small>Wiegen & notieren</small></button>
       <button class="action-tile" data-open="waistModal"><span>📏</span><b>Taillenumfang</b><small>Körpermaß erfassen</small></button>
       <button class="action-tile" data-open="foodModal"><span>🍽️</span><b>Mahlzeit</b><small>Essen dokumentieren</small></button>
-      <button class="action-tile" id="openScanner"><span>▦</span><b>Barcode</b><small>Produkt scannen</small></button>
     </section>
+
+    <section class="section-head"><div><p class="eyebrow">REZEPTSAMMLUNG</p><h2>Deine eigenen Rezepte</h2></div><button class="secondary-btn recipe-add-top" id="newRecipe">＋ Rezept</button></section>
+    <section class="card entries-card" id="recipeEntries"><p class="empty">Noch keine eigenen Rezepte angelegt.</p></section>
 
     <section class="section-head"><div><p class="eyebrow">WOCHENÜBERBLICK</p><h2>Deine letzten 7 Tage</h2></div></section>
     <section class="grid metrics">
@@ -85,20 +87,18 @@
   <dialog id="waistModal" class="modal"><form method="dialog" id="waistForm"><div class="modal-head"><h2>Taillenumfang</h2><button class="close" type="button" aria-label="Schließen">×</button></div><label>Datum<input name="date" type="date" required></label><label>Umfang in cm<input name="value" type="number" step="0.1" min="30" max="250" placeholder="z. B. 111" required></label><label>Notiz (optional)<input name="note"></label><button class="primary-btn" type="submit">Speichern</button></form></dialog>
 
   <dialog id="foodModal" class="modal"><form method="dialog" id="foodForm"><div class="modal-head"><h2>Mahlzeit eintragen</h2><button class="close" type="button" aria-label="Schließen">×</button></div><label>Gespeicherte Vorlage<select id="foodTemplate"><option value="">Vorlage auswählen …</option></select></label><button class="secondary-btn" type="button" id="loadFoodTemplate">Vorlage übernehmen</button><label>Datum<input name="date" type="date" required></label><label>Lebensmittel / Gericht<input name="name" placeholder="z. B. Hähnchen-Curry" required></label><label>Menge<input name="amount" placeholder="z. B. 350 g"></label><label>Mahlzeit<select name="meal"><option>Frühstück</option><option>Mittagessen</option><option>Abendessen</option><option>Snack</option></select></label><div class="form-grid"><label>Kalorien (kcal)<input name="calories" type="number" min="0" step="1" required></label><label>Protein (g)<input name="protein" type="number" min="0" step="0.1" value="0"></label><label>Kohlenhydrate (g)<input name="carbs" type="number" min="0" step="0.1" value="0"></label><label>Fett (g)<input name="fat" type="number" min="0" step="0.1" value="0"></label><label>Salz (g)<input name="salt" type="number" min="0" step="0.1" value="0"></label></div><label class="check-label"><input type="checkbox" name="saveTemplate"> Als Vorlage für später speichern</label><button class="primary-btn" type="submit">Speichern</button></form></dialog>
+  <dialog id="recipeModal" class="modal recipe-modal"><form id="recipeForm"><div class="modal-head"><h2>Eigenes Rezept</h2><button class="close" type="button" aria-label="Schließen">×</button></div>
+  <label>Rezeptname<input name="name" placeholder="z. B. Hähnchen-Gemüse-Auflauf" required></label>
+  <label>Portionen im gesamten Rezept<input name="portions" type="number" min="1" max="30" step="1" value="4" required></label>
+  <div class="recipe-ingredient-head"><b>Zutaten und Nährwerte je 100 g</b><button class="secondary-btn" type="button" id="addIngredient">＋ Zutat</button></div>
+  <p class="small-muted">Je Zutat Menge in Gramm und Nährwerte pro 100 g eintragen. Die App berechnet daraus die Gesamtwerte und Werte pro Portion.</p>
+  <div id="ingredientRows"></div>
+  <div class="recipe-total" id="recipeCalculation">Noch keine Zutaten eingetragen.</div>
+  <button class="primary-btn" type="submit">Rezept speichern</button></form></dialog>
 
-  <dialog id="scannerModal" class="modal"><div class="modal-head"><h2>Produkt scannen</h2><button class="close" type="button" aria-label="Schließen">×</button></div>
-<p class="small-muted">Halte den Barcode in den Rahmen. Die Produktdaten werden über Open Food Facts aus dem Internet geladen.</p>
-<div id="scannerReader" class="scanner-reader"></div>
-<div class="scanner-manual"><label>Barcode manuell eingeben<input id="manualBarcode" inputmode="numeric" placeholder="EAN / GTIN"></label><button class="secondary-btn" type="button" id="lookupBarcode">Suchen</button></div>
-<p id="scannerStatus" class="small-muted" role="status">Kamera wird beim Start angefragt.</p>
-<div id="productPreview" class="product-preview" hidden></div>
-<label id="scanQuantityWrap" hidden>Verzehrte Menge (g)<input id="scanQuantity" type="number" min="0.1" step="1" value="100" inputmode="decimal"></label>
-<button class="primary-btn" type="button" id="useProduct" disabled>In Mahlzeit übernehmen</button>
-<p class="small-muted">Produktdaten stammen aus einer gemeinschaftlich gepflegten Datenbank und können unvollständig oder fehlerhaft sein. Bitte Packungsangaben prüfen.</p></dialog>
   <dialog id="settingsModal" class="modal"><form method="dialog" id="settingsForm"><div class="modal-head"><h2>Deine Ziele</h2><button class="close" type="button" aria-label="Schließen">×</button></div><label>Startgewicht (kg)<input name="startWeight" type="number" step="0.1"></label><label>Zielgewicht (kg)<input name="goalWeight" type="number" step="0.1"></label><label>Kalorienziel (kcal)<input name="calorieGoal" type="number" step="50"></label><label>Proteinziel (g)<input name="proteinGoal" type="number" step="5"></label><button class="primary-btn" type="submit">Einstellungen speichern</button><p class="small-muted">Alle Daten bleiben lokal in diesem Browser auf diesem iPhone. Browserdaten nicht löschen, sonst können Einträge verloren gehen. Exportiere regelmäßig ein Backup.</p></form></dialog>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

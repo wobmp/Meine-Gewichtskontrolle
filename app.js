@@ -1,7 +1,7 @@
 const KEY='abnehm-tracker-v1';
-const defaults={settings:{startWeight:103.9,goalWeight:90,calorieGoal:2200,proteinGoal:140},weights:[],waists:[],foods:[],templates:[]};
+const defaults={settings:{startWeight:103.9,goalWeight:90,calorieGoal:2200,proteinGoal:140},weights:[],waists:[],foods:[],templates:[],recipes:[]};
 let db=load();
-function load(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return {...structuredClone(defaults),...saved,templates:Array.isArray(saved.templates)?saved.templates:[]}}catch{return structuredClone(defaults)}}
+function load(){try{const saved=JSON.parse(localStorage.getItem(KEY)||'{}');return {...structuredClone(defaults),...saved,templates:Array.isArray(saved.templates)?saved.templates:[],recipes:Array.isArray(saved.recipes)?saved.recipes:[]}}catch{return structuredClone(defaults)}}
 function save(){localStorage.setItem(KEY,JSON.stringify(db));render()}
 const $=s=>document.querySelector(s);
 const today=()=>new Date().toISOString().slice(0,10);
@@ -18,6 +18,18 @@ $('#foodDate').addEventListener('change',render);
 function formData(form){return Object.fromEntries(new FormData(form).entries())}
 function renderTemplates(){const sel=$('#foodTemplate');if(!sel)return;sel.innerHTML='<option value="">Vorlage auswählen …</option>'+db.templates.map((t,i)=>`<option value="${i}">${esc(t.name)}${t.amount?' · '+esc(t.amount):''}</option>`).join('')}
 $('#loadFoodTemplate').addEventListener('click',()=>{const t=db.templates[Number($('#foodTemplate').value)];if(!t)return toast('Bitte zuerst eine Vorlage auswählen');const f=$('#foodForm');['name','amount','meal','calories','protein','carbs','fat','salt'].forEach(k=>{if(f.elements[k]&&t[k]!==undefined)f.elements[k].value=t[k]});toast('Vorlage übernommen')});
+
+function ingredientRow(){const wrap=document.createElement('div');wrap.className='ingredient-row';wrap.innerHTML=`<div class="ingredient-top"><label>Zutat<input class="ing-name" placeholder="z. B. Kartoffeln"></label><label>Menge (g)<input class="ing-grams" type="number" min="0" step="1" placeholder="300"></label><button type="button" class="delete-btn remove-ingredient">×</button></div><div class="ingredient-nutrients"><label>kcal<input class="ing-cal" type="number" min="0" step="0.1" placeholder="77"></label><label>Protein<input class="ing-pro" type="number" min="0" step="0.1" placeholder="2"></label><label>KH<input class="ing-carb" type="number" min="0" step="0.1" placeholder="17"></label><label>Fett<input class="ing-fat" type="number" min="0" step="0.1" placeholder="0.1"></label><label>Salz<input class="ing-salt" type="number" min="0" step="0.01" placeholder="0"></label></div>`;wrap.querySelector('.remove-ingredient').onclick=()=>{wrap.remove();calculateRecipe()};wrap.querySelectorAll('input').forEach(i=>i.addEventListener('input',calculateRecipe));$('#ingredientRows').append(wrap)}
+function readIngredients(){return [...document.querySelectorAll('.ingredient-row')].map(r=>({name:r.querySelector('.ing-name').value.trim(),grams:num(r.querySelector('.ing-grams').value),calories:num(r.querySelector('.ing-cal').value),protein:num(r.querySelector('.ing-pro').value),carbs:num(r.querySelector('.ing-carb').value),fat:num(r.querySelector('.ing-fat').value),salt:num(r.querySelector('.ing-salt').value)})).filter(x=>x.name&&x.grams>0)}
+function recipeTotals(ingredients){const t={calories:0,protein:0,carbs:0,fat:0,salt:0};ingredients.forEach(i=>Object.keys(t).forEach(k=>t[k]+=(i[k]||0)*i.grams/100));return t}
+function calculateRecipe(){const ing=readIngredients(),t=recipeTotals(ing),portions=Math.max(1,num($('#recipeForm').elements.portions.value)||1);$('#recipeCalculation').innerHTML=ing.length?`<b>Gesamtes Rezept</b><strong>${Math.round(t.calories)} kcal</strong><small>Pro Portion (${portions}): ${Math.round(t.calories/portions)} kcal · Protein ${fmt(t.protein/portions)} g · KH ${fmt(t.carbs/portions)} g · Fett ${fmt(t.fat/portions)} g · Salz ${fmt(t.salt/portions,2)} g</small>`:'Noch keine Zutaten eingetragen.'}
+function openRecipe(){const f=$('#recipeForm');f.reset();$('#ingredientRows').innerHTML='';ingredientRow();ingredientRow();calculateRecipe();$('#recipeModal').showModal()}
+$('#newRecipe').addEventListener('click',openRecipe);$('#addIngredient').addEventListener('click',ingredientRow);$('#recipeForm').elements.portions.addEventListener('input',calculateRecipe);
+$('#recipeForm').addEventListener('submit',e=>{e.preventDefault();const ingredients=readIngredients();if(!ingredients.length)return toast('Bitte mindestens eine Zutat mit Menge eintragen');const f=e.currentTarget,t=recipeTotals(ingredients),portions=Math.max(1,num(f.elements.portions.value));db.recipes.push({id:crypto.randomUUID(),name:f.elements.name.value.trim(),portions,ingredients,totals:t});save();$('#recipeModal').close();toast('Rezept gespeichert')});
+function addRecipeToDiary(id){const r=db.recipes.find(x=>x.id===id);if(!r)return;const per={};Object.keys(r.totals).forEach(k=>per[k]=r.totals[k]/r.portions);db.foods.push({id:crypto.randomUUID(),date:$('#foodDate').value||today(),name:r.name,amount:`1 von ${r.portions} Portionen`,meal:'Mittagessen',...per});save();toast('Eine Portion ins Tagebuch übernommen')}
+function removeRecipe(id){db.recipes=db.recipes.filter(r=>r.id!==id);save();toast('Rezept gelöscht')}
+function renderRecipes(){$('#recipeEntries').innerHTML=db.recipes.length?db.recipes.map(r=>`<div class="recipe-entry"><div class="recipe-entry-main"><b>${esc(r.name)}</b><small>${r.ingredients.length} Zutaten · ${r.portions} Portionen · ${Math.round(r.totals.calories/r.portions)} kcal pro Portion</small><small>Protein ${fmt(r.totals.protein/r.portions)} g · KH ${fmt(r.totals.carbs/r.portions)} g · Fett ${fmt(r.totals.fat/r.portions)} g · Salz ${fmt(r.totals.salt/r.portions,2)} g</small></div><div class="recipe-entry-actions"><button class="secondary-btn mini-btn" onclick="addRecipeToDiary('${r.id}')">＋ Portion</button><button class="delete-btn" onclick="removeRecipe('${r.id}')">×</button></div></div>`).join(''):'<p class="empty">Noch keine eigenen Rezepte angelegt.</p>'}
+
 $('#weightForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);db.weights.push({id:crypto.randomUUID(),date:x.date,value:num(x.value),time:x.time,note:x.note});save();e.currentTarget.reset();$('#weightModal').close();toast('Gewicht gespeichert')});
 $('#waistForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);db.waists.push({id:crypto.randomUUID(),date:x.date,value:num(x.value),note:x.note});save();e.currentTarget.reset();$('#waistModal').close();toast('Taillenumfang gespeichert')});
 $('#foodForm').addEventListener('submit',e=>{e.preventDefault();const x=formData(e.currentTarget);const item={id:crypto.randomUUID(),date:x.date,name:x.name,amount:x.amount,meal:x.meal,calories:num(x.calories),protein:num(x.protein),carbs:num(x.carbs),fat:num(x.fat),salt:num(x.salt)};db.foods.push(item);if(x.saveTemplate==='on'){const t={...item};delete t.id;delete t.date;const old=db.templates.findIndex(v=>v.name.toLowerCase()===t.name.toLowerCase()&&(v.amount||'')===(t.amount||''));if(old>=0)db.templates[old]=t;else db.templates.push(t)}save();renderTemplates();e.currentTarget.reset();$('#foodModal').close();toast('Mahlzeit gespeichert')});
@@ -25,6 +37,7 @@ $('#settingsForm').addEventListener('submit',e=>{e.preventDefault();const x=form
 function remove(type,id){db[type]=db[type].filter(x=>x.id!==id);save();toast('Eintrag gelöscht')}
 function copyFood(id){const f=db.foods.find(x=>x.id===id);if(!f)return;const copy={...f,id:crypto.randomUUID(),date:$('#foodDate').value||today()};db.foods.push(copy);save();toast('Mahlzeit auf den ausgewählten Tag kopiert')}
 function render(){
+ renderRecipes();
  const w=[...db.weights].sort((a,b)=>b.date.localeCompare(a.date));const wa=[...db.waists].sort((a,b)=>b.date.localeCompare(a.date));
  const latest=w[0];$('#currentWeight').innerHTML=latest?`${fmt(latest.value)} <small>kg</small>`:'– <small>kg</small>';
  $('#lostWeight').textContent=latest?`${fmt(db.settings.startWeight-latest.value)} kg`:'–';
@@ -51,71 +64,5 @@ $('#exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(db,null,2)],{ty
 $('#importBtn').onclick=()=>$('#importFile').click();
 $('#importFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const incoming=JSON.parse(await f.text());if(!incoming.settings||!Array.isArray(incoming.weights)||!Array.isArray(incoming.foods))throw Error();if(confirm('Vorhandene Daten durch dieses Backup ersetzen?')){db=incoming;save();toast('Backup importiert')}}catch{alert('Diese Datei ist kein gültiges Tracker-Backup.')}e.target.value=''};
 
-// Barcode lookup: camera decoder + Open Food Facts product database
-let html5Scanner=null, scannedProduct=null, scannedMissing=[];
-const scannerDialog=$('#scannerModal');
-function scannerStatus(t){$('#scannerStatus').textContent=t}
-async function stopScanner(){if(html5Scanner){try{if(html5Scanner.isScanning)await html5Scanner.stop();}catch{}try{await html5Scanner.clear()}catch{}html5Scanner=null}}
-async function startScanner(){
- scannedProduct=null;scannedMissing=[];$('#productPreview').hidden=true;$('#scanQuantityWrap').hidden=true;$('#useProduct').disabled=true;$('#manualBarcode').value='';scannerStatus('Kamera wird gestartet …');
- if(!navigator.mediaDevices?.getUserMedia){scannerStatus('Kamerazugriff nicht verfügbar. Bitte Barcode manuell eingeben.');return}
- if(!window.Html5Qrcode){scannerStatus('Scanner-Bibliothek konnte nicht geladen werden. Bitte Barcode manuell eingeben.');return}
- try{
-  html5Scanner=new Html5Qrcode('scannerReader');
-  await html5Scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:130}},async code=>{await stopScanner();$('#manualBarcode').value=code;await lookupProduct(code)},()=>{});
-  scannerStatus('Kamera aktiv – Barcode in den Rahmen halten.');
- }catch(e){scannerStatus('Kamera konnte nicht gestartet werden. Erlaube Safari den Kamerazugriff oder gib den Barcode manuell ein.')}
-}
-function updateProductPreview(missing=scannedMissing){
- if(!scannedProduct)return;const q=Math.max(0,Number($('#scanQuantity').value)||0)/100;const p=scannedProduct;
- const scaled=k=>p[k]===null?'–':(p[k]*q).toFixed(k==='salt'?2:1).replace('.',',');
- $('#productPreview').innerHTML=`<b>${esc(p.name)}</b><small>${esc(p.brand)} · ${$('#scanQuantity').value||0} g</small><p>${scaled('calories')} kcal · Protein ${scaled('protein')} g · KH ${scaled('carbs')} g · Fett ${scaled('fat')} g · Salz ${scaled('salt')} g</p>${missing.length?'<small>Einige Nährwerte fehlen in der Datenbank.</small>':''}`;
-}
-$('#scanQuantity').addEventListener('input',()=>updateProductPreview());
-async function lookupProduct(code){
- code=String(code||'').replace(/\D/g,'');if(code.length<8){scannerStatus('Bitte einen gültigen Barcode eingeben.');return}
- scannerStatus('Produkt wird gesucht …');$('#useProduct').disabled=true;$('#productPreview').hidden=true;
- const fields='code,product_name,product_name_de,generic_name,brands,nutriments,image_front_small_url,image_url';
- try{
-  let data=null,lastError=null;
-  // Current documented v3 endpoint; use v2 as compatibility fallback.
-  for(const url of [
-   `https://world.openfoodfacts.org/api/v3/product/${encodeURIComponent(code)}?fields=${fields}&lc=de&cc=de`,
-   `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}`
-  ]){
-   try{
-    const response=await fetch(url,{method:'GET',mode:'cors',cache:'no-store',headers:{'Accept':'application/json'}});
-    if(!response.ok)throw Error(`HTTP ${response.status}`);
-    const candidate=await response.json();
-    if(candidate.status===1&&candidate.product){data=candidate;break}
-    lastError=Error('notfound');
-   }catch(err){lastError=err}
-  }
-  if(!data){if(lastError?.message==='notfound')throw Error('notfound');throw Error('network')}
-  const p=data.product,n=p.nutriments||{};
-  const val=(...keys)=>{for(const k of keys){const v=n[k];if(v!==undefined&&v!==null&&v!==''){const parsed=Number(v);if(Number.isFinite(parsed))return parsed}}return null};
-  const kcal=val('energy-kcal_100g','energy-kcal_value');
-  const energy=val('energy_100g');
-  scannedProduct={name:p.product_name_de||p.product_name||p.generic_name||'Unbekanntes Produkt',brand:p.brands||'',barcode:code,calories:kcal??(energy!==null?energy/4.184:null),protein:val('proteins_100g'),carbs:val('carbohydrates_100g'),fat:val('fat_100g'),salt:val('salt_100g'),image:p.image_front_small_url||p.image_url||''};
-  const missing=['calories','protein','carbs','fat','salt'].filter(k=>scannedProduct[k]===null);scannedMissing=missing;
-  $('#scanQuantity').value=100;$('#scanQuantityWrap').hidden=false;
-  updateProductPreview(missing);
-  $('#productPreview').hidden=false;$('#useProduct').disabled=false;scannerStatus('Produkt gefunden. Menge anpassen und Angaben mit der Verpackung vergleichen.');
- }catch(e){
-  scannerStatus(e.message==='notfound'?'Barcode erkannt, aber dieses Produkt ist nicht in Open Food Facts hinterlegt. Du kannst es manuell eintragen.':'Datenbank gerade nicht erreichbar. Bitte Verbindung prüfen oder Barcode manuell eingeben.');
- }
-}
-$('#openScanner').addEventListener('click',()=>{scannerDialog.showModal();startScanner()});
-scannerDialog.querySelector('.close').addEventListener('click',async()=>{await stopScanner();scannerDialog.close()});
-scannerDialog.addEventListener('click',async e=>{if(e.target===scannerDialog){await stopScanner();scannerDialog.close()}});
-$('#lookupBarcode').addEventListener('click',()=>lookupProduct($('#manualBarcode').value));
-$('#useProduct').addEventListener('click',async()=>{
- if(!scannedProduct)return;const p=scannedProduct;await stopScanner();scannerDialog.close();
- const f=$('#foodForm');const grams=Math.max(0,Number($('#scanQuantity').value)||0);const factor=grams/100;
- f.elements.name.value=p.name;f.elements.amount.value=`${grams} g`;f.elements.meal.value='Snack';
- if(p.calories!==null)f.elements.calories.value=Math.round(p.calories*factor);if(p.protein!==null)f.elements.protein.value=(p.protein*factor).toFixed(1);if(p.carbs!==null)f.elements.carbs.value=(p.carbs*factor).toFixed(1);if(p.fat!==null)f.elements.fat.value=(p.fat*factor).toFixed(1);if(p.salt!==null)f.elements.salt.value=(p.salt*factor).toFixed(2);
- open('foodModal');f.elements.name.value=p.name;f.elements.amount.value=`${grams} g`;
-});
-
-window.remove=remove;window.copyFood=copyFood;renderTemplates();render();
+window.remove=remove;window.copyFood=copyFood;window.addRecipeToDiary=addRecipeToDiary;window.removeRecipe=removeRecipe;renderTemplates();render();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
